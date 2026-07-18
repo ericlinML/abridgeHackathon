@@ -1,0 +1,28 @@
+[project]
+name = "recovery-navigator"
+version = "0.1.0"
+description = "Continuously verified addiction-care resource network — hackathon prototype"
+requires-python = ">=3.13"
+dependencies = [
+    "anthropic>=0.92",
+    "pydantic>=2.9",
+    "python-dotenv>=1.0",
+    "sqlmodel>=0.0.22",
+    "streamlit>=1.41",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "ruff>=0.9",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

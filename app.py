@@ -305,7 +305,7 @@ def ops_tab(client) -> None:
             }
         )
     if rows:
-        st.dataframe(rows, use_container_width=True, hide_index=True)
+        st.dataframe(rows, width="stretch", hide_index=True)
     else:
         st.success("Nothing due — the network is fully fresh.")
 

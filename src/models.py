@@ -11,6 +11,10 @@ from sqlmodel import JSON, Column, Field, SQLModel
 
 
 class Resource(SQLModel, table=True):
+    # extend_existing lets Streamlit hot-reload re-import models without
+    # "Table already defined" errors against the shared metadata.
+    __table_args__ = {"extend_existing": True}
+
     id: int | None = Field(default=None, primary_key=True)
     name: str
     category: str  # OTP | outpatient | residential | recovery_residence | peer_support
@@ -32,6 +36,8 @@ class Resource(SQLModel, table=True):
 
 
 class VerificationEvent(SQLModel, table=True):
+    __table_args__ = {"extend_existing": True}
+
     id: int | None = Field(default=None, primary_key=True)
     resource_id: int = Field(foreign_key="resource.id", index=True)
     field: str  # accepting_new_patients | intake_hours | va_community_care | contact_attempt
@@ -45,6 +51,8 @@ class VerificationEvent(SQLModel, table=True):
 
 
 class HumanNote(SQLModel, table=True):
+    __table_args__ = {"extend_existing": True}
+
     id: int | None = Field(default=None, primary_key=True)
     resource_id: int = Field(foreign_key="resource.id", index=True)
     author_role: str

@@ -20,14 +20,14 @@ memory, kept verbatim.
 
 ```
 Streamlit UI ── Navigator tab (clinician chat + resource cards)
-      │          Claude agent (opus-4-8) with explicit tools:
+      │          OpenAI agent (GPT-5.6 Sol) with explicit tools:
       │            search_resources · get_resource_evidence
       │            prioritize_verification · add_human_note
       │
       ├───────── Verification Ops tab (the maintenance loop)
       │            due queue · run-cycle · activity log
       │            src/verification_runner.py → simulated outreach →
-      │            Claude structured extraction → VerificationEvents
+      │            OpenAI structured extraction → VerificationEvents
       │
       └───────── SQLite (SQLModel) · append-only VerificationEvent log
 ```
@@ -46,7 +46,7 @@ Three design commitments:
    queue are all derived — history is never overwritten.
 3. **Deterministic simulation.** Outreach returns canned transcripts from seed
    ground truth (`src/outreach.py` is the adapter seam where a Twilio/voice or
-   email integration would plug in). Claude does real structured extraction
+   email integration would plug in). OpenAI does real structured extraction
    over those transcripts; if the API is unavailable, extraction falls back to
    the encoded ground truth so the demo works offline.
 
@@ -54,7 +54,7 @@ Three design commitments:
 
 ```bash
 uv sync
-cp .env.example .env        # add ANTHROPIC_API_KEY (chat needs it;
+cp .env.example .env        # add OPENAI_API_KEY (chat needs it;
                             # the verification cycle works without it)
 uv run python scripts/check_demo.py   # seeds + asserts the demo state
 uv run streamlit run app.py

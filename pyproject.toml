@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Continuously verified addiction-care resource network — hackathon prototype"
 requires-python = ">=3.13"
 dependencies = [
-    "anthropic>=0.92",
+    "openai>=2.46.0",
     "pydantic>=2.9",
     "python-dotenv>=1.0",
     "sqlmodel>=0.0.22",

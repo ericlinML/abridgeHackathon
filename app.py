@@ -140,7 +140,7 @@ def run_agent_with_retry(client, history, on_tool) -> str:
             return agent.chat_turn(client, history, on_tool)
         except Exception as err:  # graceful stage fallback
             return (
-                "⚠️ Connection hiccup talking to Claude — please try again in a "
+                "⚠️ Connection hiccup talking to OpenAI — please try again in a "
                 f"moment. ({type(err).__name__})"
             )
 
@@ -192,8 +192,8 @@ def navigator_tab(client) -> None:
             with st.chat_message("assistant"):
                 if client is None:
                     reply = (
-                        "⚠️ Chat requires an Anthropic API key. Copy `.env.example` "
-                        "to `.env`, add `ANTHROPIC_API_KEY`, and restart. (The "
+                        "⚠️ Chat requires an OpenAI API key. Copy `.env.example` "
+                        "to `.env`, add `OPENAI_API_KEY`, and restart. (The "
                         "Verification Ops cycle still works offline.)"
                     )
                     st.markdown(reply)
@@ -254,7 +254,7 @@ def ops_tab(client) -> None:
             for res in st.session_state.last_cycle:
                 if res.outcome == "answered":
                     badge = (
-                        "Claude extraction" if res.extraction == "llm" else "offline fallback"
+                        "OpenAI extraction" if res.extraction == "llm" else "offline fallback"
                     )
                     fields = "; ".join(
                         f"{k.replace('_', ' ')}: {v}" for k, v in res.fields.items()
@@ -326,10 +326,10 @@ def main() -> None:
         st.markdown("### 🧭 Recovery Navigator")
         st.caption("Continuously verified addiction-care network")
         if client is not None:
-            st.success("Claude connected", icon="✅")
+            st.success("OpenAI connected", icon="✅")
         else:
             st.warning(
-                "No ANTHROPIC_API_KEY — chat disabled; verification cycle uses "
+                "No OPENAI_API_KEY — chat disabled; verification cycle uses "
                 "offline fallback extraction.",
                 icon="⚠️",
             )

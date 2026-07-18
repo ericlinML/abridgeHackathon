@@ -1,7 +1,7 @@
 """The verification cycle.
 
 Processes due/prioritized resources through the (simulated) outreach adapter,
-extracts structured fields from each transcript with Claude, and appends
+extracts structured fields from each transcript with OpenAI, and appends
 VerificationEvents. In production this runs on a schedule — weekly for
 bed/slot-volatile programs, monthly for stable ones; the demo triggers one
 cycle manually, time-compressed.
@@ -21,7 +21,7 @@ from src.models import VerificationEvent
 
 CYCLE_CAP = 6  # weekly capacity: prioritized resources first, then most overdue
 PHONE_SRC = "AI phone verification (simulated)"
-MODEL = "claude-opus-4-8"
+MODEL = "gpt-5.6-sol"
 
 
 class ExtractedFields(BaseModel):
@@ -43,10 +43,10 @@ def _extract(client, transcript: str, fallback: dict) -> tuple[dict, str]:
     if client is None:
         return fallback, "fallback"
     try:
-        resp = client.messages.parse(
+        resp = client.responses.parse(
             model=MODEL,
-            max_tokens=2048,
-            messages=[
+            max_output_tokens=2048,
+            input=[
                 {
                     "role": "user",
                     "content": (
@@ -57,9 +57,10 @@ def _extract(client, transcript: str, fallback: dict) -> tuple[dict, str]:
                     ),
                 }
             ],
-            output_format=ExtractedFields,
+            text_format=ExtractedFields,
+            store=False,
         )
-        parsed = resp.parsed_output
+        parsed = resp.output_parsed
         if parsed is None:
             return fallback, "fallback"
         return parsed.model_dump(), "llm"

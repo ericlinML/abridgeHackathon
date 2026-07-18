@@ -1,4 +1,4 @@
-"""The clinician-facing navigator agent: one Claude loop with explicit tools.
+"""The clinician-facing navigator agent: one OpenAI loop with explicit tools.
 
 The agent searches the verified network, explains freshness and evidence,
 queues resources for the next verification cycle, and records human notes.
@@ -9,14 +9,15 @@ It never verifies anything live — verification happens in the scheduled cycle
 import json
 import os
 
-from anthropic import Anthropic, beta_tool
+from openai import OpenAI
 from sqlmodel import select
 
 from src import status
 from src.database import fetch_pairs, get_session
 from src.models import HumanNote, Resource, VerificationEvent
 
-MODEL = "claude-opus-4-8"
+MODEL = "gpt-5.6-sol"
+MAX_TOOL_ROUNDS = 8
 
 SYSTEM = """You are Recovery Navigator, an assistant for VA clinicians and \
 social workers coordinating addiction care in Santa Clara County (VA Palo Alto \
@@ -100,7 +101,6 @@ def run_search(
         return {"count": len(records), "by_state": counts, "resources": records}
 
 
-@beta_tool
 def search_resources(
     service_category: str = "all", city: str = "", insurance: str = ""
 ) -> str:
@@ -119,7 +119,6 @@ def search_resources(
     return json.dumps(run_search(service_category, city, insurance))
 
 
-@beta_tool
 def get_resource_evidence(resource_id: int) -> str:
     """Full evidence timeline (verification events + clinician notes) for one
     resource. Use to explain conflicts or how a fact is known.
@@ -166,7 +165,6 @@ def get_resource_evidence(resource_id: int) -> str:
         )
 
 
-@beta_tool
 def prioritize_verification(resource_ids: list[int], reason: str) -> str:
     """Flag resources to the front of the next verification cycle. Use when
     the clinician wants overdue or conflicting information re-checked.
@@ -197,7 +195,6 @@ def prioritize_verification(resource_ids: list[int], reason: str) -> str:
     )
 
 
-@beta_tool
 def add_human_note(
     resource_id: int, content: str, author_role: str = "VA social work team"
 ) -> str:
@@ -217,36 +214,177 @@ def add_human_note(
         return json.dumps({"saved": True, "resource": r.name})
 
 
-TOOLS = [search_resources, get_resource_evidence, prioritize_verification, add_human_note]
+TOOLS = [
+    {
+        "type": "function",
+        "name": "search_resources",
+        "description": (
+            "Search the verified addiction-care resource network. Use this for "
+            "every resource question."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "service_category": {
+                    "type": "string",
+                    "enum": [
+                        "MOUD",
+                        "OTP",
+                        "residential",
+                        "detox",
+                        "outpatient_SUD",
+                        "recovery_housing",
+                        "peer_support",
+                        "all",
+                    ],
+                    "description": (
+                        "Service category. MOUD includes methadone, buprenorphine, "
+                        "and naltrexone."
+                    ),
+                },
+                "city": {
+                    "type": "string",
+                    "description": "Exact city filter, or an empty string for all cities.",
+                },
+                "insurance": {
+                    "type": "string",
+                    "description": (
+                        "Insurance filter such as VA Community Care, or an empty "
+                        "string for all insurance."
+                    ),
+                },
+            },
+            "required": ["service_category", "city", "insurance"],
+            "additionalProperties": False,
+        },
+        "strict": True,
+    },
+    {
+        "type": "function",
+        "name": "get_resource_evidence",
+        "description": (
+            "Get the full verification-event and clinician-note timeline for one "
+            "resource. Use this to explain conflicts or how a fact is known."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "resource_id": {
+                    "type": "integer",
+                    "description": "Resource ID returned by search_resources.",
+                }
+            },
+            "required": ["resource_id"],
+            "additionalProperties": False,
+        },
+        "strict": True,
+    },
+    {
+        "type": "function",
+        "name": "prioritize_verification",
+        "description": (
+            "Flag resources for the front of the next scheduled verification cycle. "
+            "This does not verify them immediately."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "resource_ids": {
+                    "type": "array",
+                    "items": {"type": "integer"},
+                    "description": "Resource IDs to prioritize.",
+                },
+                "reason": {
+                    "type": "string",
+                    "description": "Short clinical reason for the operations log.",
+                },
+            },
+            "required": ["resource_ids", "reason"],
+            "additionalProperties": False,
+        },
+        "strict": True,
+    },
+    {
+        "type": "function",
+        "name": "add_human_note",
+        "description": "Record clinician institutional knowledge verbatim for a resource.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "resource_id": {
+                    "type": "integer",
+                    "description": "Resource ID returned by search_resources.",
+                },
+                "content": {
+                    "type": "string",
+                    "description": "Clinician note to preserve verbatim.",
+                },
+                "author_role": {
+                    "type": "string",
+                    "description": "Role of the person recording the note.",
+                },
+            },
+            "required": ["resource_id", "content", "author_role"],
+            "additionalProperties": False,
+        },
+        "strict": True,
+    },
+]
+
+TOOL_FUNCTIONS = {
+    "search_resources": search_resources,
+    "get_resource_evidence": get_resource_evidence,
+    "prioritize_verification": prioritize_verification,
+    "add_human_note": add_human_note,
+}
 
 
-def get_client() -> Anthropic | None:
-    if not os.environ.get("ANTHROPIC_API_KEY"):
+def get_client() -> OpenAI | None:
+    if not os.environ.get("OPENAI_API_KEY"):
         return None
-    return Anthropic()
+    return OpenAI()
 
 
-def chat_turn(client: Anthropic, history: list[dict], on_tool=None) -> str:
+def chat_turn(client: OpenAI, history: list[dict], on_tool=None) -> str:
     """Run one agent turn. `history` is [{"role": "user"|"assistant",
     "content": str}, ...] ending with the new user message. `on_tool(name,
     input)` is called as tool calls happen so the UI can narrate them.
     Returns the final assistant text."""
-    runner = client.beta.messages.tool_runner(
-        model=MODEL,
-        max_tokens=16000,
-        thinking={"type": "adaptive"},
-        output_config={"effort": "medium"},
-        system=SYSTEM,
-        tools=TOOLS,
-        messages=history,
-    )
-    final_text: list[str] = []
-    for message in runner:
-        texts = [b.text for b in message.content if b.type == "text"]
-        if on_tool:
-            for block in message.content:
-                if block.type == "tool_use":
-                    on_tool(block.name, block.input)
-        if texts:
-            final_text = texts
-    return "\n\n".join(final_text) if final_text else "(no response)"
+    input_items = list(history)
+
+    for _ in range(MAX_TOOL_ROUNDS):
+        response = client.responses.create(
+            model=MODEL,
+            instructions=SYSTEM,
+            input=input_items,
+            tools=TOOLS,
+            max_output_tokens=16000,
+            reasoning={"effort": "medium"},
+            store=False,
+        )
+        tool_calls = [item for item in response.output if item.type == "function_call"]
+        if not tool_calls:
+            return response.output_text or "(no response)"
+
+        # Reasoning and function-call items must be included with tool outputs
+        # when continuing a Responses API tool loop.
+        input_items.extend(response.output)
+        for tool_call in tool_calls:
+            tool_input = json.loads(tool_call.arguments)
+            if on_tool:
+                on_tool(tool_call.name, tool_input)
+            function = TOOL_FUNCTIONS.get(tool_call.name)
+            result = (
+                function(**tool_input)
+                if function is not None
+                else json.dumps({"error": f"unknown tool: {tool_call.name}"})
+            )
+            input_items.append(
+                {
+                    "type": "function_call_output",
+                    "call_id": tool_call.call_id,
+                    "output": result,
+                }
+            )
+
+    raise RuntimeError("OpenAI tool loop exceeded its maximum number of rounds")

@@ -7,3 +7,14 @@ data/navigator.demo-*.db
 .ruff_cache/
 .pytest_cache/
 .streamlit/secrets.toml
+
+# Machine-local tooling and credentials
+.agents/skills/developing-with-streamlit
+.claude/skills/developing-with-streamlit
+ericlinML
+ericlinML.pub
+
+# Generated VA inventory render checks
+artifacts/va_ai_inventory/qa_original/
+artifacts/va_ai_inventory/qa_filled/
+artifacts/va_ai_inventory/qa_final/page-*.png

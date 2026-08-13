@@ -1,10 +1,4 @@
-"""The clinician-facing navigator agent: one OpenAI loop with explicit tools.
-
-The agent searches the verified network, explains freshness and evidence,
-queues resources for the next verification cycle, and records human notes.
-It never verifies anything live — verification happens in the scheduled cycle
-(src/verification_runner.py).
-"""
+"""Clinician-facing search over imported resources and attributed evidence."""
 
 import json
 import os
@@ -17,17 +11,18 @@ from src.database import fetch_pairs, get_session
 from src.models import HumanNote, Resource, VerificationEvent
 
 MODEL = "gpt-5.6-sol"
+REASONING_EFFORT = "high"
 MAX_TOOL_ROUNDS = 8
 
-SYSTEM = """You are Recovery Navigator, an assistant for VA clinicians and \
-social workers coordinating addiction care in Santa Clara County (VA Palo Alto \
-catchment).
+SYSTEM = """You are Recovery Navigator, an assistant for clinicians and social \
+workers coordinating addiction care in Santa Clara County.
 
-You maintain a continuously verified resource network. Every operational fact
-(accepting new patients, intake hours, VA Community Care acceptance) carries a
-verification trail: what was checked, when, by what method, at what confidence.
-Resources are re-checked on a cadence — weekly for bed/slot-volatile programs
-(OTPs, residential, recovery residences), monthly or less for stable ones.
+The database contains attributed evidence imported from the County's Substance
+Use Disorder provider-directory PDF and public facility-capacity dashboard.
+The directory publication date and the capacity source date may be older than
+the database fetch date. General admission acceptance, intake hours, and VA
+Community Care participation remain unknown unless a separate explicit source
+establishes them.
 
 Ground rules:
 - Use search_resources for any resource question. Service taxonomy: "MOUD"
@@ -35,19 +30,21 @@ Ground rules:
   opioid use disorder / MAT / OTP-adjacent requests. Treat population needs
   (Veteran, pregnant/postpartum, etc.) as ranking context in your reply, not
   hard filters.
-- Lead with a one-line verification summary (e.g., "7 resources — 3 fresh,
-  2 conflicting, 2 overdue"), then concise per-resource guidance. The UI
-  renders full cards, so don't repeat every field — highlight what matters
-  clinically: freshness, availability, VA Community Care status, conflicts.
+- Lead with a one-line evidence summary, then concise per-resource guidance.
+  The UI renders full cards, so highlight source dates, relevant capacity, and
+  missing operational facts.
+- "Drug Medi-Cal panel status" is scoped directory evidence. Never describe it
+  as general acceptance or map it to accepting_new_patients.
+- Capacity is a reported bed-capacity claim, not confirmation that a person can
+  be admitted. Preserve available and contracted values even when anomalous.
 - You can NEVER verify anything live — phone/email verification takes real
-  time. When information is overdue or conflicting, offer to prioritize those
-  resources for this week's verification cycle, and call
-  prioritize_verification when the clinician agrees or clearly asks.
+  time and no outreach adapter is configured. You may queue resources for a
+  future verification adapter when the clinician clearly asks.
 - Use get_resource_evidence when asked why something is marked conflicting or
   how a fact is known.
 - Use add_human_note to preserve clinician institutional knowledge verbatim.
 - Be concise and clinical; no emoji. This is resource navigation, not medical
-  advice — never advise on a specific patient's treatment. If a patient is in
+  advice — never advise on a specific patient's treatment. If a person is in
   immediate danger, direct the clinician to 911 or the 988 Suicide & Crisis
   Lifeline.
 """
@@ -74,13 +71,58 @@ def run_search(
         for r, ev in hits:
             st = status.resource_state(r, ev)
             lv = status.last_verified(ev)
+            panel = next(
+                (
+                    event
+                    for event in status.events_for_field(ev, "medi_cal_panel_status")
+                    if event.outcome == "answered"
+                ),
+                None,
+            )
+            capacity_claims = []
+            for group in status.latest_claim_groups(ev, "capacity_dashboard_import"):
+                available = group.get("available_capacity")
+                if available is None:
+                    continue
+                capacity_claims.append(
+                    {
+                        "available_capacity": available.value,
+                        "contracted_capacity": (
+                            group["contracted_capacity"].value
+                            if "contracted_capacity" in group
+                            else None
+                        ),
+                        "capacity_as_of": available.observed_at.date().isoformat(),
+                        "level_of_care": (
+                            group["level_of_care"].value
+                            if "level_of_care" in group
+                            else None
+                        ),
+                        "service_focus": (
+                            group["service_focus"].value
+                            if "service_focus" in group
+                            else None
+                        ),
+                        "geography": (
+                            group["geography"].value if "geography" in group else None
+                        ),
+                        "source_url": available.source_url,
+                        "disclaimer": (
+                            "Reported capacity does not confirm admission availability."
+                        ),
+                    }
+                )
+            first_capacity = capacity_claims[0] if capacity_claims else {}
             records.append(
                 {
                     "id": r.id,
                     "name": r.name,
                     "category": r.category,
                     "city": r.city,
-                    "state": st,
+                    "address": r.address,
+                    "state": r.state,
+                    "postal_code": r.postal_code,
+                    "verification_state": st,
                     "last_verified": lv.date().isoformat() if lv else None,
                     "next_check_due": status.next_due(r, ev).date().isoformat(),
                     "cadence_days": r.cadence_days,
@@ -89,14 +131,37 @@ def run_search(
                     ),
                     "intake_hours": status.current_value(ev, "intake_hours"),
                     "va_community_care": status.current_value(ev, "va_community_care"),
+                    "drug_medi_cal_panel_status": panel.value if panel else None,
+                    "panel_status_as_of": (
+                        panel.observed_at.date().isoformat() if panel else None
+                    ),
+                    "reported_available_capacity": (
+                        first_capacity.get("available_capacity")
+                    ),
+                    "reported_contracted_capacity": (
+                        first_capacity.get("contracted_capacity")
+                    ),
+                    "capacity_as_of": first_capacity.get("capacity_as_of"),
+                    "level_of_care": first_capacity.get("level_of_care"),
+                    "capacity_claims": capacity_claims,
+                    "capacity_disclaimer": (
+                        "Reported capacity does not confirm admission availability."
+                        if capacity_claims
+                        else None
+                    ),
                     "insurance": r.insurance,
                     "populations": r.populations,
+                    "languages": r.languages,
+                    "modalities": r.modalities,
+                    "telehealth": r.telehealth,
+                    "accessibility": r.accessibility,
                     "phone": r.phone,
                 }
             )
         counts: dict[str, int] = {}
         for rec in records:
-            counts[rec["state"]] = counts.get(rec["state"], 0) + 1
+            state = rec["verification_state"]
+            counts[state] = counts.get(state, 0) + 1
         last_search_ids[:] = [rec["id"] for rec in records]
         return {"count": len(records), "by_state": counts, "resources": records}
 
@@ -133,7 +198,7 @@ def get_resource_evidence(resource_id: int) -> str:
         events = s.exec(
             select(VerificationEvent)
             .where(VerificationEvent.resource_id == resource_id)
-            .order_by(VerificationEvent.created_at.desc())  # type: ignore[union-attr]
+            .order_by(VerificationEvent.observed_at.desc())  # type: ignore[union-attr]
         ).all()
         notes = s.exec(
             select(HumanNote).where(HumanNote.resource_id == resource_id)
@@ -143,13 +208,15 @@ def get_resource_evidence(resource_id: int) -> str:
                 "resource": r.name,
                 "events": [
                     {
-                        "date": e.created_at.date().isoformat(),
+                        "observed_at": e.observed_at.date().isoformat(),
+                        "fetched_at": e.created_at.date().isoformat(),
                         "field": e.field,
                         "value": e.value,
                         "method": e.method,
                         "outcome": e.outcome,
                         "source": e.source,
                         "confidence": e.confidence,
+                        "source_url": e.source_url,
                     }
                     for e in events
                 ],
@@ -166,9 +233,7 @@ def get_resource_evidence(resource_id: int) -> str:
 
 
 def prioritize_verification(resource_ids: list[int], reason: str) -> str:
-    """Flag resources to the front of the next verification cycle. Use when
-    the clinician wants overdue or conflicting information re-checked.
-    Verification is NOT instant — it happens when the cycle runs.
+    """Flag resources for a future real verification adapter.
 
     Args:
         resource_ids: ids of the resources to prioritize.
@@ -178,7 +243,7 @@ def prioritize_verification(resource_ids: list[int], reason: str) -> str:
         flagged = []
         for rid in resource_ids:
             r = s.get(Resource, rid)
-            if r is not None:
+            if r is not None and r.is_active:
                 r.priority_flag = True
                 s.add(r)
                 flagged.append(r.name)
@@ -188,8 +253,8 @@ def prioritize_verification(resource_ids: list[int], reason: str) -> str:
             "prioritized": flagged,
             "reason": reason,
             "note": (
-                "These will be contacted first when this week's verification "
-                "cycle runs (see the Verification Ops tab)."
+                "Queued for a future verification run. No outreach adapter is "
+                "configured, so no contact was attempted."
             ),
         }
     )
@@ -283,8 +348,8 @@ TOOLS = [
         "type": "function",
         "name": "prioritize_verification",
         "description": (
-            "Flag resources for the front of the next scheduled verification cycle. "
-            "This does not verify them immediately."
+            "Queue resources for a future real verification adapter. This does "
+            "not contact or verify them."
         ),
         "parameters": {
             "type": "object",
@@ -359,7 +424,7 @@ def chat_turn(client: OpenAI, history: list[dict], on_tool=None) -> str:
             input=input_items,
             tools=TOOLS,
             max_output_tokens=16000,
-            reasoning={"effort": "medium"},
+            reasoning={"effort": REASONING_EFFORT},
             store=False,
         )
         tool_calls = [item for item in response.output if item.type == "function_call"]

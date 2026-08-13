@@ -27,6 +27,7 @@ def test_extract_uses_openai_structured_output():
     assert method == "llm"
     assert fields == parsed.model_dump()
     assert responses.kwargs["model"] == "gpt-5.6-sol"
+    assert responses.kwargs["reasoning"] == {"effort": "high"}
     assert responses.kwargs["text_format"] is ExtractedFields
     assert responses.kwargs["store"] is False
 

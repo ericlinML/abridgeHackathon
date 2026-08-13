@@ -3,6 +3,7 @@ __pycache__/
 *.pyc
 .env
 data/navigator.db
+data/navigator.demo-*.db
 .ruff_cache/
 .pytest_cache/
 .streamlit/secrets.toml

@@ -1,0 +1,65 @@
+Santa Clara County Substance Use Treatment Provider Directory
+Data Updated 05/31/2026
+Directory Updated 06/15/2026
+
+Serenity Recovery : 123 Main Street, San Jose, CA 95112
+Service Type: Substance Use Treatment
+Gender: All
+Specialty: Addiction medicine
+CA license #: fixture-only
+Language: English, Spanish
+National Provider Identification (NPI): fixture-only
+Web Site: serenity.example.org
+Population Served & Cultural Capabilities: Adults;
+ Veterans
+Modality: Outpatient,
+ Intensive Outpatient
+Cultural Competency Training: Yes
+Panel Status: Accepting New Medi-Cal members
+Telehealth: Video, Phone
+Accepting New Children's Health Insurance Program (CHIP) members?: Unknown
+Physical Disability Accommodations: Wheelchair access
+Address:
+Serenity Recovery
+123 Main Street, San Jose, CA 95112
+(408) 200-1000 [Office]
+
+Serenity Recovery : 123 Main Street, San Jose, CA 95112
+Service Type: Substance Use Treatment
+Gender: All
+Specialty: Counseling
+CA license #: fixture-only
+Language: Vietnamese
+National Provider Identification (NPI): fixture-only
+Web Site: https://serenity.example.org
+Population Served & Cultural Capabilities: Young adults
+Modality: Outpatient
+Cultural Competency Training: Yes
+Panel Status: Not Accepting New Medi-Cal members
+Telehealth: Video
+Accepting New Children's Health Insurance Program (CHIP) members?: Unknown
+Physical Disability Accommodations: Accessible restroom
+Address:
+Serenity Recovery
+123 Main Street, San Jose, CA 95112
+(408) 200-1000 [Office]
+
+Serenity Recovery : 45 South Road, Gilroy, CA 95020
+Service Type: Substance Use Treatment
+Gender: All
+Specialty: Counseling
+CA license #: fixture-only
+Language:
+National Provider Identification (NPI): fixture-only
+Web Site: N/A
+Population Served & Cultural Capabilities:
+Modality: Residential
+Cultural Competency Training: Unknown
+Panel Status:
+Telehealth:
+Accepting New Children's Health Insurance Program (CHIP) members?: Unknown
+Physical Disability Accommodations:
+Address:
+Serenity Recovery
+45 South Road, Gilroy, CA 95020
+(408) 200-1001 [Office]
